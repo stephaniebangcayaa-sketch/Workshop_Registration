@@ -4,7 +4,24 @@ date_default_timezone_set('Asia/Manila');
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
 try {
-    $conn = new mysqli("localhost", "root", "", "regist_db");
+    // Database settings: config.php (not committed) > environment variables > local XAMPP defaults.
+    // Railway's MYSQLHOST / MYSQLPORT / MYSQLUSER / MYSQLPASSWORD / MYSQLDATABASE are read automatically.
+    $cfg  = file_exists(__DIR__ . '/config.php') ? require __DIR__ . '/config.php' : [];
+    $env  = function (array $names, $default) {
+        foreach ($names as $n) {
+            if (getenv($n) !== false && getenv($n) !== '') {
+                return getenv($n);
+            }
+        }
+        return $default;
+    };
+    $conn = new mysqli(
+        $cfg['host'] ?? $env(['DB_HOST', 'MYSQLHOST'], 'localhost'),
+        $cfg['user'] ?? $env(['DB_USER', 'MYSQLUSER'], 'root'),
+        $cfg['pass'] ?? $env(['DB_PASS', 'MYSQLPASSWORD'], ''),
+        $cfg['name'] ?? $env(['DB_NAME', 'MYSQLDATABASE'], 'regist_db'),
+        (int) ($cfg['port'] ?? $env(['DB_PORT', 'MYSQLPORT'], 3306))
+    );
     $conn->set_charset("utf8mb4");
 } catch (mysqli_sql_exception $e) {
     die("Database connection failed.");

@@ -1,0 +1,9 @@
+{
+    "name": "workshop/registration-system",
+    "description": "Workshop Registration System (PHP + MySQL)",
+    "require": {
+        "php": ">=7.4",
+        "ext-mysqli": "*",
+        "ext-mbstring": "*"
+    }
+}
