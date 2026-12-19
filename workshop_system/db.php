@@ -26,6 +26,21 @@ try {
     die("Database connection failed.");
 }
 
+// First run on an empty database (e.g. a fresh Railway MySQL): create the schema and seed data.
+try {
+    $has_users = $conn->query("SHOW TABLES LIKE 'users'")->num_rows > 0;
+    if (!$has_users && is_readable(__DIR__ . '/railway_import.sql')) {
+        $conn->multi_query(file_get_contents(__DIR__ . '/railway_import.sql'));
+        do {
+            if ($res = $conn->store_result()) {
+                $res->free();
+            }
+        } while ($conn->more_results() && $conn->next_result());
+    }
+} catch (mysqli_sql_exception $e) {
+    die("Database setup failed: " . e($e->getMessage()));
+}
+
 function e($value)
 {
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
