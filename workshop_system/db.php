@@ -3,24 +3,23 @@ session_start();
 date_default_timezone_set('Asia/Manila');
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
+// Uses Railway's MYSQL* variables when deployed; falls back to local XAMPP settings.
+function env_or($key, $default)
+{
+    $v = getenv($key);
+    if ($v === false || $v === '') {
+        $v = $_SERVER[$key] ?? $_ENV[$key] ?? '';
+    }
+    return $v !== '' ? $v : $default;
+}
+
 try {
-    // Database settings: config.php (not committed) > environment variables > local XAMPP defaults.
-    // Railway's MYSQLHOST / MYSQLPORT / MYSQLUSER / MYSQLPASSWORD / MYSQLDATABASE are read automatically.
-    $cfg  = file_exists(__DIR__ . '/config.php') ? require __DIR__ . '/config.php' : [];
-    $env  = function (array $names, $default) {
-        foreach ($names as $n) {
-            if (getenv($n) !== false && getenv($n) !== '') {
-                return getenv($n);
-            }
-        }
-        return $default;
-    };
     $conn = new mysqli(
-        $cfg['host'] ?? $env(['DB_HOST', 'MYSQLHOST'], 'localhost'),
-        $cfg['user'] ?? $env(['DB_USER', 'MYSQLUSER'], 'root'),
-        $cfg['pass'] ?? $env(['DB_PASS', 'MYSQLPASSWORD'], ''),
-        $cfg['name'] ?? $env(['DB_NAME', 'MYSQLDATABASE'], 'regist_db'),
-        (int) ($cfg['port'] ?? $env(['DB_PORT', 'MYSQLPORT'], 3306))
+        env_or('MYSQLHOST', 'localhost'),
+        env_or('MYSQLUSER', 'root'),
+        env_or('MYSQLPASSWORD', ''),
+        env_or('MYSQLDATABASE', 'regist_db'),
+        (int) env_or('MYSQLPORT', 3306)
     );
     $conn->set_charset("utf8mb4");
 } catch (mysqli_sql_exception $e) {
