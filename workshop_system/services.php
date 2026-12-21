@@ -39,6 +39,15 @@ function sync_workshop_statuses()
             log_status('workshop', $w['id'], null, $w['status'], $w['next'], 'Automatic (schedule)');
         }
     }
+    // A completed workshop's attendance is finalized automatically after the grace period
+    // (people without a recorded attendance then become Absent). Set the constant to 0 to disable.
+    if (ATTENDANCE_AUTO_FINALIZE_HOURS > 0) {
+        $cut = date('Y-m-d H:i:s', time() - ATTENDANCE_AUTO_FINALIZE_HOURS * 3600);
+        foreach (rows("SELECT id FROM workshops WHERE status = 'Completed' AND attendance_finalized_at IS NULL
+                       AND CONCAT(event_date, ' ', end_time) <= ?", [$cut]) as $w) {
+            finalize_attendance($w['id'], null);
+        }
+    }
 }
 
 // Locks the workshop row so two requests cannot take the last slot or process an action twice.
@@ -272,32 +281,6 @@ function reschedule_workshop($id, $date, $start, $end, $venue_id, $reason, $by)
     });
 }
 
-// Attended / Absent with audit history. Returns an error message or null.
-function mark_attendance($reg_id, $status, $by)
-{
-    return tx(function () use ($reg_id, $status, $by) {
-        $r = row("SELECT r.status, r.workshop_id, w.status AS ws_status, w.event_date
-                  FROM registrations r JOIN workshops w ON w.id = r.workshop_id WHERE r.id = ? FOR UPDATE", [$reg_id]);
-        if (!$r || !in_array($status, ['Attended', 'Absent'], true)) {
-            return 'Invalid request.';
-        }
-        if (!in_array($r['status'], ACTIVE_STATUSES, true) || $r['ws_status'] === 'Cancelled') {
-            return 'Attendance is only recorded for active registrations in workshops that are not cancelled.';
-        }
-        if ($r['event_date'] > date('Y-m-d')) {
-            return 'Attendance can only be marked on or after the workshop date (' . $r['event_date'] . ').';
-        }
-        $old = row("SELECT status FROM attendance WHERE registration_id = ?", [$reg_id])['status'] ?? null;
-        if ($old !== $status) {
-            q("INSERT INTO attendance (registration_id, status, marked_by, marked_at) VALUES (?, ?, ?, ?)
-               ON DUPLICATE KEY UPDATE status = VALUES(status), marked_by = VALUES(marked_by), marked_at = VALUES(marked_at)",
-              [$reg_id, $status, $by, now()]);
-            log_status('attendance', $r['workshop_id'], $reg_id, $old, $status, null, $by);
-        }
-        return null;
-    });
-}
-
 // Participant (or admin, for themself) signs up. Returns [error, message].
 function register_for_workshop($user_id, $workshop_id)
 {
@@ -320,19 +303,26 @@ function register_for_workshop($user_id, $workshop_id)
             $reg_id = $conn->insert_id;
         }
         log_status('registration', $workshop_id, $reg_id, $old ? 'Cancelled' : null, $status, 'Self-registration', $user_id);
-        if (!row("SELECT id FROM payments WHERE registration_id = ?", [$reg_id])) {
-            q("INSERT INTO payments (registration_id, amount, payment_status) VALUES (?, ?, 'Unpaid')", [$reg_id, $ws['fee']]);
-        }
-        if ($ws['fee'] == 0) {
-            q("UPDATE payments SET payment_status = 'Paid', payment_method = 'Free', reference_number = ?, payment_date = ?
-               WHERE registration_id = ? AND payment_status <> 'Paid'", ["FREE-$reg_id", now(), $reg_id]);
-        } else {
-            q("UPDATE payments SET amount = ? WHERE registration_id = ? AND payment_status = 'Unpaid'", [$ws['fee'], $reg_id]);
-        }
+        ensure_payment($reg_id, $ws['fee']);
+        ensure_qr($reg_id);
         if ($status === 'Waitlisted') {
             return [null, 'The workshop is full. You have been added to the waitlist.'];
         }
         return [null, $ws['fee'] == 0 ? 'Registration successful! Free workshop automatically marked as Paid.'
                                       : 'Registration successful! Please click Pay Now to pay the workshop fee.'];
     });
+}
+
+// Every registration has one payment row. A free workshop is marked Paid automatically.
+function ensure_payment($reg_id, $fee)
+{
+    if (!row("SELECT id FROM payments WHERE registration_id = ?", [$reg_id])) {
+        q("INSERT INTO payments (registration_id, amount, payment_status) VALUES (?, ?, 'Unpaid')", [$reg_id, $fee]);
+    }
+    if ($fee == 0) {
+        q("UPDATE payments SET payment_status = 'Paid', payment_method = 'Free', reference_number = ?, payment_date = ?
+           WHERE registration_id = ? AND payment_status <> 'Paid'", ["FREE-$reg_id", now(), $reg_id]);
+    } else {
+        q("UPDATE payments SET amount = ? WHERE registration_id = ? AND payment_status = 'Unpaid'", [$fee, $reg_id]);
+    }
 }

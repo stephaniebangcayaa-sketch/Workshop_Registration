@@ -33,7 +33,7 @@ if (isset($_POST['add_participant'])) {
         redirect($back, "Username or Email is already taken.", "error");
     }
 
-    create_participant($username, $password, $first, $middle, $last, $email, $phone);
+    create_participant($username, $password, $first, $middle, $last, $email, $phone, 'admin');
     redirect($back, "Participant \"" . full_name($first, $middle, $last) . "\" added successfully.");
 }
 
@@ -83,28 +83,39 @@ if (isset($_POST['reject_pay'])) {
 if (isset($_POST['edit_participant'])) {
     $uid      = (int) $_POST['user_id'];
     $first    = trim($_POST['first_name']);
-    $middle   = trim($_POST['middle_name']);
+    $middle   = trim($_POST['middle_name'] ?? '');
     $last     = trim($_POST['last_name']);
-    $username = trim($_POST['username']);
-    $email    = trim($_POST['email']);
-    $phone    = trim($_POST['phone']);
+    $email    = trim($_POST['email'] ?? '');
+    $phone    = trim($_POST['phone'] ?? '');
     $password = $_POST['password'] ?? '';
 
-    if (!row("SELECT id FROM users WHERE id = ? AND role = 'participant'", [$uid])) {
+    $u = row("SELECT * FROM users WHERE id = ? AND role = 'participant'", [$uid]);
+    if (!$u) {
         redirect($back, "Participant not found.", "error");
     }
+    // Username is only on the Participants page form; the Registrations page edits name and contact details.
+    $username = isset($_POST['username']) ? trim($_POST['username']) : $u['username'];
+    // People added by staff or by CSV import may have no email / phone yet; self-registered accounts need both.
+    $managed = $u['source'] !== 'signup';
+
     if ($name_error = check_name_parts($first, $middle, $last)) {
         redirect($back, $name_error, "error");
     }
     if ($username === "") {
         redirect($back, "Username cannot be empty.", "error");
     }
-    if (!valid_email($email)) {
+    if ($email === '' && $managed) {
+        $email = $u['email'];                                  // keep the placeholder address
+    } elseif ($email !== $u['email'] && !valid_email($email)) { // unchanged addresses are not re-checked
         redirect($back, "Please enter a real email address (Gmail, Yahoo or an institutional domain).", "error");
     }
-    $phone = normalize_ph_phone($phone);
-    if ($phone === null) {
-        redirect($back, "Phone must be a Philippine mobile number starting with 09 or +63.", "error");
+    if ($phone === '' && $managed) {
+        $phone = '';
+    } else {
+        $phone = normalize_ph_phone($phone);
+        if ($phone === null) {
+            redirect($back, "Phone must be a Philippine mobile number starting with 09 or +63.", "error");
+        }
     }
     if ($password !== '' && strlen($password) < 6) {
         redirect($back, "New password must be at least 6 characters (or leave it blank to keep the current one).", "error");
@@ -121,13 +132,129 @@ if (isset($_POST['edit_participant'])) {
     redirect($back, "Participant \"" . full_name($first, $middle, $last) . "\" updated.");
 }
 
+// Walk-in / assignment: create a participant (or pick an existing one) and register them for a workshop.
+// The workshop's own limit is enforced and the same participant cannot be registered twice for it.
+if (isset($_POST['register_participant'])) {
+    $wid = (int) $_POST['workshop_id'];
+    $created = null;
+    if (($_POST['mode'] ?? 'new') === 'existing') {
+        $uid = parse_pid($_POST['existing'] ?? '');
+        if (!$uid || !row("SELECT id FROM users WHERE id = ? AND role = 'participant'", [$uid])) {
+            redirect($back, "Choose an existing participant from the list (for example P-00012).", "error");
+        }
+    } else {
+        $first  = trim($_POST['first_name'] ?? '');
+        $middle = trim($_POST['middle_name'] ?? '');
+        $last   = trim($_POST['last_name'] ?? '');
+        $email  = trim($_POST['email'] ?? '');
+        $phone  = trim($_POST['phone'] ?? '');
+        if ($name_error = check_name_parts($first, $middle, $last)) {
+            redirect($back, $name_error, "error");
+        }
+        if ($email !== '' && !valid_email($email)) {
+            redirect($back, "Please enter a real email address or leave it blank.", "error");
+        }
+        if ($email !== '' && row("SELECT id FROM users WHERE email = ?", [$email])) {
+            redirect($back, "That email is already used. Pick the person with 'Existing participant' instead.", "error");
+        }
+        if ($phone !== '' && ($phone = normalize_ph_phone($phone)) === null) {
+            redirect($back, "Phone must be a Philippine mobile number starting with 09 or +63 (or leave it blank).", "error");
+        }
+        $same = row("SELECT u.id FROM users u JOIN registrations r ON r.user_id = u.id AND r.workshop_id = ? AND r.status <> 'Cancelled'
+                     WHERE u.role = 'participant' AND LOWER(CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name)) = LOWER(?) LIMIT 1",
+                    [$wid, full_name($first, $middle, $last)]);
+        if ($same) {
+            redirect($back, full_name($first, $middle, $last) . " is already registered for this workshop (" . pid($same['id']) . ").", "error");
+        }
+        $uid = $created = create_managed_participant($first, $middle, $last, $email, $phone);
+    }
+    [$error, $reg_id] = admin_register($uid, $wid, $admin_id);
+    if ($error) {
+        if ($created) {
+            delete_participant($created);   // do not leave a participant behind when the registration was refused
+        }
+        redirect($back, $error, "error");
+    }
+    $p = row("SELECT first_name, middle_name, last_name FROM users WHERE id = ?", [$uid]);
+    redirect($back, person_name($p) . " (" . pid($uid) . ") registered. A unique QR code was generated.");
+}
+
+// Permanently removes one registration (the workshop and everyone else are untouched).
+if (isset($_POST['remove_registration'])) {
+    [$error, $msg, $logs] = remove_registration((int) $_POST['remove_registration'], $admin_id);
+    if ($error) {
+        redirect($back, $error, "error");
+    }
+    deliver($logs); // emails a waitlisted person who got the freed slot
+    redirect($back, $msg);
+}
+
+if (isset($_POST['delete_participant'])) {
+    $error = delete_participant((int) $_POST['delete_participant']);
+    redirect($back, $error ?: "Participant deleted.", $error ? "error" : "success");
+}
+
+// Validated CSV upload (or the bundled sample file); returns the file path or redirects with an error.
+function csv_upload($field, $back)
+{
+    $f = $_FILES[$field] ?? null;
+    if (!$f || $f['error'] === UPLOAD_ERR_NO_FILE) {
+        redirect($back, "Choose a .csv file first.", "error");
+    }
+    if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+        redirect($back, "The file could not be uploaded (error {$f['error']}). Files up to 2 MB are accepted.", "error");
+    }
+    if (strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)) !== 'csv') {
+        redirect($back, "Only .csv files are accepted.", "error");
+    }
+    return $f['tmp_name'];
+}
+
+if (isset($_POST['import_participants'])) {
+    $path = !empty($_POST['use_bundled']) ? __DIR__ . '/sample_data/workshop-participant-sample.csv' : csv_upload('csv', $back);
+    $rep = import_participants_csv($path, $admin_id);
+    $_SESSION['import_report']['participants'] = $rep;
+    redirect($back, $rep['title'] . '.', $rep['ok'] ? 'success' : 'warn');
+}
+
+if (isset($_POST['import_attendance'])) {
+    $rep = import_attendance_csv(csv_upload('csv', $back), $admin_id);
+    $_SESSION['import_report']['attendance'] = $rep;
+    redirect($back, $rep['title'] . '.', $rep['ok'] ? 'success' : 'warn');
+}
+
+if (isset($_POST['finalize_attendance'])) {
+    [$error, $absent] = finalize_attendance((int) $_POST['workshop_id'], $admin_id);
+    redirect($back, $error ?: "Attendance finalized. $absent registered participant(s) without attendance were marked Absent.", $error ? "error" : "success");
+}
+
+if (isset($_POST['reopen_attendance'])) {
+    $error = reopen_attendance((int) $_POST['workshop_id'], $admin_id);
+    redirect($back, $error ?: "Attendance reopened. The automatic Absent records were removed.", $error ? "error" : "success");
+}
+
+if (isset($_POST['add_category'])) {
+    $name = trim($_POST['category_name']);
+    $area = trim($_POST['category_area'] ?? '');
+    if ($name === '' || mb_strlen($name) > 80) {
+        redirect($back, "Enter a category name (up to 80 characters).", "error");
+    }
+    [, $is_new] = ensure_category($name, $area !== '' ? $area : null);
+    redirect($back, $is_new ? "Category \"$name\" added." : "That category already exists.", $is_new ? "success" : "error");
+}
+
 // Validates the editable (non-schedule) workshop fields.
+// Returns [title, category name, instructor, description, fee, capacity, category id].
 function workshop_input($back)
 {
-    $d = [trim($_POST['title']), trim($_POST['category']), trim($_POST['instructor']), trim($_POST['description']),
-          max(0, (float) $_POST['fee']), max(1, (int) $_POST['max_slots'])];
-    if ($d[0] === '' || $d[1] === '' || $d[2] === '' || $d[3] === '') {
-        redirect($back, "Please fill in the title, description, category and facilitator.", "error");
+    $cat = row("SELECT id, name FROM workshop_categories WHERE id = ?", [(int) ($_POST['category_id'] ?? 0)]);
+    $d = [trim($_POST['title']), $cat['name'] ?? '', trim($_POST['instructor']), trim($_POST['description']),
+          max(0, (float) $_POST['fee']), max(1, (int) $_POST['max_slots']), $cat['id'] ?? null];
+    if ($d[0] === '' || $d[2] === '' || $d[3] === '') {
+        redirect($back, "Please fill in the title, description and facilitator.", "error");
+    }
+    if (!$cat) {
+        redirect($back, "Choose a category (add one first if it is missing).", "error");
     }
     return $d;
 }
@@ -141,9 +268,9 @@ if (isset($_POST['add_workshop'])) {
     }
     tx(function () use ($d, $admin_id) {
         global $conn;
-        q("INSERT INTO workshops (title, category, instructor, description, fee, max_slots, venue_id, event_date, start_time, end_time)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          array_merge($d, [(int) $_POST['venue_id'], $_POST['event_date'], $_POST['start_time'], $_POST['end_time']]));
+        q("INSERT INTO workshops (title, category, instructor, description, fee, max_slots, category_id, venue_id, event_date, start_time, end_time)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [$d[0], $d[1], $d[2], $d[3], $d[4], $d[5], $d[6], (int) $_POST['venue_id'], $_POST['event_date'], $_POST['start_time'], $_POST['end_time']]);
         log_status('workshop', $conn->insert_id, null, null, 'Upcoming', 'Created', $admin_id);
     });
     redirect($back, "Workshop added successfully.");
@@ -161,7 +288,7 @@ if (isset($_POST['edit_workshop'])) {
         if ($d[5] < $taken) {
             return ["Capacity cannot be lower than the $taken participants already registered.", []];
         }
-        q("UPDATE workshops SET title = ?, category = ?, instructor = ?, description = ?, fee = ?, max_slots = ? WHERE id = ?", array_merge($d, [$id]));
+        q("UPDATE workshops SET title = ?, category = ?, instructor = ?, description = ?, fee = ?, max_slots = ?, category_id = ? WHERE id = ?", array_merge($d, [$id]));
         // Fee change applies to payments that are still unpaid; paid / pending ones keep their amount.
         q("UPDATE payments p JOIN registrations r ON r.id = p.registration_id SET p.amount = ?
            WHERE r.workshop_id = ? AND p.payment_status = 'Unpaid'", [$d[4], $id]);
@@ -207,6 +334,9 @@ if (isset($_POST['ws_status'])) {
         if (!$ws || !in_array($new, ['Upcoming', 'Ongoing', 'Completed'], true) || in_array($ws['status'], ['Cancelled', $new], true)) {
             return 'That status change is not allowed.';
         }
+        if ($ws['attendance_finalized_at'] !== null && $new !== 'Completed') {
+            return 'Attendance is finalized for this workshop. Reopen attendance before changing its status.';
+        }
         $future = $ws['event_date'] . ' ' . $ws['start_time'] > now();
         if ($new === 'Upcoming' ? !$future : $ws['event_date'] > date('Y-m-d')) {
             return "The workshop schedule does not allow the status $new.";
@@ -238,24 +368,4 @@ if (isset($_POST['reg_status'])) {
     }
     $r = deliver($logs);
     redirect($back, "Registration status updated. " . delivery_text($r), $r['Failed'] || $r['Pending'] ? "warn" : "success");
-}
-
-if (isset($_POST['mark_attendance'])) {
-    $error = mark_attendance((int) $_POST['reg_id'], $_POST['mark_attendance'], $admin_id);
-    redirect($back . '#attendance-detail', $error ?: "Attendance saved.", $error ? "error" : "success");
-}
-
-if (isset($_POST['send_pending'])) {
-    $ids = array_column(rows("SELECT id FROM notification_logs WHERE status <> 'Sent' ORDER BY id"), 'id');
-    if (!mail_configured()) {
-        redirect($back, "Email is not configured, so nothing was sent. See README.md.", "error");
-    }
-    $r = deliver($ids);
-    redirect($back, "Email: {$r['Sent']} sent, {$r['Failed']} failed.", $r['Failed'] ? "warn" : "success");
-}
-
-if (isset($_POST['test_email'])) {
-    $to = trim($_POST['to']);
-    $error = mail_configured() ? send_mail($to, 'Test email - Workshop System', 'Email delivery is working.') : 'Email is not configured.';
-    redirect($back, $error ?: "The mail server accepted the test email for $to.", $error ? "error" : "success");
 }

@@ -47,7 +47,8 @@
                     <?php if ($r['status'] === 'Cancelled' && $r['reg_reason']): ?><br><small><?= e($r['reg_reason']) ?></small><?php endif; ?>
                     <?php if ($r['ws_status'] === 'Cancelled'): ?><br><small class="danger">The whole workshop was cancelled: <?= e($r['ws_reason']) ?></small><?php endif; ?>
                 </td>
-                <td><?= $active ? badge($r['attendance'] ?: 'Not marked') : '—' ?></td>
+                <td><?= $active ? badge(att_label($r['attendance'])) : '—' ?>
+                    <?php if ($active && $r['token']): ?><br><button type="button" class="btn-grey btn-sm" data-token="<?= e($r['token']) ?>" data-name="<?= e($_SESSION['fullname']) ?>" data-pid="<?= pid($user_id) ?>" data-workshop="<?= e($r['title']) ?>" onclick="showQR(this)">My QR code</button><?php endif; ?></td>
                 <td>
                     <?php if ($r['payment_status'] === 'Paid'): ?>
                         <?= badge('Paid') ?><br><small><?= e($r['payment_method']) ?> (<?= e($r['reference_number']) ?>)</small>
@@ -201,4 +202,8 @@ function showPaymentInfo() {
     document.getElementById('payDetails').innerHTML = paymentInfo[document.getElementById('payMethod').value];
 }
 </script>
+<div id="qrModal" class="modal"><div class="modal-content qr-modal"><h3 id="qrName"></h3><p class="muted" id="qrMeta"></p>
+    <canvas id="qrCanvas" width="320" height="320" aria-label="QR code"></canvas><code id="qrToken"></code>
+    <a id="qrDownload" class="btn-blue btn-full" download="qr.png">Download PNG</a><button type="button" class="btn-grey btn-full" onclick="closeModal('qrModal')">Close</button></div></div>
+<script src="assets/qrcode.js"></script>
 <script src="app.js"></script>

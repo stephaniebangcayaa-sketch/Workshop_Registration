@@ -12,17 +12,15 @@ if (($_GET['page'] ?? '') === 'attendance' && $_SERVER['REQUEST_METHOD'] === 'GE
 
 // page key => [menu label, icon]. 'mine' is the admin's own registrations, reached from the header.
 $nav = ['overview' => ['Dashboard Overview', 'layout'], 'workshops' => ['Workshops', 'book'], 'participants' => ['Participants', 'users'],
-        'registrations' => ['Registrations', 'clipboard'], 'reports' => ['Reports', 'bar-chart'],
-        'notifications' => ['Notifications', 'bell'], 'history' => ['Schedule History', 'clock']];
+        'registrations' => ['Registrations', 'clipboard'], 'scan' => ['Scan Attendance', 'qr'], 'reports' => ['Reports', 'bar-chart']];
 $pages = array_map(fn($n) => $n[0], $nav) + ['mine' => 'My Registrations'];
 $page = isset($pages[$_GET['page'] ?? '']) ? $_GET['page'] : 'overview';
 
 include 'portal_logic.php';
 include 'admin_actions.php';
-include 'helpers.php';
+include 'views/helpers.php';
 
-// Notifications that participants have not opened yet (shown as a count on the menu bell).
-$unread_notices = (int) row("SELECT COUNT(*) AS c FROM notifications WHERE read_at IS NULL")['c'];
+backfill_qr_codes(); // any registration without a QR code (e.g. created by an older script) gets one
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -53,14 +51,13 @@ $unread_notices = (int) row("SELECT COUNT(*) AS c FROM notifications WHERE read_
     <div class="page-head">
         <div>
             <h1>Admin Dashboard</h1>
-            <p class="subtitle" style="margin:0">Manage workshops, participants, registrations, reports and notifications.</p>
+            <p class="subtitle" style="margin:0">Manage workshops, participants, registrations, QR attendance and reports.</p>
         </div>
     </div>
     <nav class="tabs" aria-label="Admin sections">
         <?php foreach ($nav as $key => [$label, $ico]): ?>
             <a href="admin.php?page=<?= $key ?>"<?= $key === $page ? ' class="on" aria-current="page"' : '' ?>>
                 <?= icon($ico) ?><?= e($label) ?>
-                <?php if ($key === 'notifications' && $unread_notices): ?><span class="count" title="Notifications not yet read by participants"><?= $unread_notices ?></span><?php endif; ?>
             </a>
         <?php endforeach; ?>
     </nav>
@@ -70,9 +67,10 @@ $unread_notices = (int) row("SELECT COUNT(*) AS c FROM notifications WHERE read_
     <?php
     if ($page === 'mine') {
         include 'portal_view.php';
+        echo '<script src="assets/qrcode.js"></script>';
     } else {
-        include "$page.php";
-        echo '<script src="app.js"></script>';
+        include "views/$page.php";
+        echo '<script src="assets/qrcode.js"></script><script src="app.js"></script>';
     }
     ?>
 </div>

@@ -2,6 +2,8 @@
 session_start();
 define('ACTIVE_STATUSES', ['Confirmed', 'Rescheduled']); // these occupy a slot
 define('ACTIVE_SQL', "('Confirmed','Rescheduled')");
+define('DEFAULT_CAPACITY', 20);            // every workshop has its OWN limit (default 20 participants)
+define('ATTENDANCE_AUTO_FINALIZE_HOURS', 24); // hours after a workshop ends before attendance is finalized automatically (0 = never)
 date_default_timezone_set('Asia/Manila');
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
@@ -84,13 +86,19 @@ function require_role($role)
 function badge($status)
 {
     $map = ['Confirmed' => 'paid', 'Ongoing' => 'paid', 'Sent' => 'paid', 'Paid' => 'paid',
-            'Attended' => 'info', 'Upcoming' => 'info',
+            'Attended' => 'paid', 'Present' => 'paid', 'Upcoming' => 'info', 'Finalized' => 'done', 'Open' => 'info',
             'Completed' => 'done',
             'Cancelled' => 'unpaid', 'Failed' => 'unpaid', 'Unpaid' => 'unpaid',
             'Rescheduled' => 'pending', 'Pending' => 'pending', 'Sending' => 'pending',
             'Waitlisted' => 'wait',
-            'Absent' => 'none'];
+            'Absent' => 'unpaid', 'Not Yet Recorded' => 'none', 'Not marked' => 'none'];
     return '<span class="badge badge-' . ($map[$status] ?? 'none') . '">' . e($status) . '</span>';
+}
+
+// Attendance as the administrator sees it: Present / Absent / Not Yet Recorded (the database stores 'Attended').
+function att_label($status)
+{
+    return $status === 'Attended' ? 'Present' : ($status ?: 'Not Yet Recorded');
 }
 
 function schedule_text($date, $start, $end)
@@ -145,11 +153,11 @@ function check_name_parts($first, $middle, $last)
 }
 
 // Creates a participant account (shared by the sign-up page and the admin panel).
-function create_participant($username, $password, $first, $middle, $last, $email, $phone)
+function create_participant($username, $password, $first, $middle, $last, $email, $phone, $source = 'signup')
 {
-    q("INSERT INTO users (username, password, role, first_name, middle_name, last_name, email, phone)
-       VALUES (?, ?, 'participant', ?, ?, ?, ?, ?)",
-      [$username, password_hash($password, PASSWORD_DEFAULT), $first, $middle === '' ? null : $middle, $last, $email, $phone]);
+    q("INSERT INTO users (username, password, role, first_name, middle_name, last_name, email, phone, source)
+       VALUES (?, ?, 'participant', ?, ?, ?, ?, ?, ?)",
+      [$username, password_hash($password, PASSWORD_DEFAULT), $first, $middle === '' ? null : $middle, $last, $email, $phone, $source]);
 }
 
 // Email must be well-formed AND its domain must really exist
@@ -196,10 +204,12 @@ function certificate_ready($status, $payment_status, $event_date, $attendance, $
 
 require __DIR__ . '/mailer.php';
 require __DIR__ . '/services.php';
+require __DIR__ . '/attendance_core.php';
+require __DIR__ . '/imports.php';
 
 try {
     sync_workshop_statuses();
 } catch (mysqli_sql_exception $e) {
     error_log($e->getMessage());
-    die("The database has not been upgraded yet. Run upgrade.sql (see README.md).");
+    die("The database has not been upgraded yet. Run upgrade.sql and then upgrade_v2.sql (see README.md).");
 }

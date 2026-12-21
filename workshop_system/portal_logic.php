@@ -83,13 +83,14 @@ $catalog = rows("
 $my_regs = rows("
     SELECT r.id AS reg_id, r.status, r.cancel_reason AS reg_reason, w.title, w.event_date, w.start_time, w.end_time, w.fee,
            w.status AS ws_status, w.cancel_reason AS ws_reason, v.venue_name, v.building, v.floor, v.room,
-           a.status AS attendance, p.payment_status, p.payment_method, p.reference_number,
+           a.status AS attendance, qc.token, p.payment_status, p.payment_method, p.reference_number,
            h.old_date, h.old_start, h.old_end
     FROM registrations r
     JOIN workshops w ON r.workshop_id = w.id
     JOIN venues v ON w.venue_id = v.id
     LEFT JOIN payments p ON r.id = p.registration_id
     LEFT JOIN attendance a ON a.registration_id = r.id
+    LEFT JOIN qr_codes qc ON qc.registration_id = r.id
     LEFT JOIN workshop_schedule_history h ON h.id = (SELECT MAX(id) FROM workshop_schedule_history WHERE workshop_id = w.id)
     WHERE r.user_id = ?
     ORDER BY w.event_date DESC, r.id DESC", [$user_id]);

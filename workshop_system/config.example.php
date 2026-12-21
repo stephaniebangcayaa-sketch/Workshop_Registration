@@ -9,7 +9,7 @@ return [
     'port' => 3306,
 
     // Email notifications. Choose ONE transport; leave 'mail_transport' empty to disable
-    // (emails then stay "Pending" and can be sent later from Notification Management).
+    // (emails then stay "Pending" and are not sent).
     'mail_transport'  => '',                     // 'smtp' or 'brevo' (HTTPS API)
     'mail_from'       => 'your.address@gmail.com',
     'mail_from_name'  => 'Workshop Secretariat',
