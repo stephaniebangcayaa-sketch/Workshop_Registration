@@ -2,7 +2,7 @@
 include 'db.php';
 require_role('admin');
 define('APP', true);
-include 'views/helpers.php';
+include 'helpers.php';
 
 $f = filters();
 $type = ($_GET['type'] ?? '') === 'workshops' ? 'workshops' : 'records';

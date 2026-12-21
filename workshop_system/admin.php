@@ -11,7 +11,7 @@ $page = isset($pages[$_GET['page'] ?? '']) ? $_GET['page'] : 'overview';
 
 include 'portal_logic.php';
 include 'admin_actions.php';
-include 'views/helpers.php';
+include 'helpers.php';
 ?>
 <!DOCTYPE html>
 <html>
@@ -41,7 +41,7 @@ include 'views/helpers.php';
     if ($page === 'mine') {
         include 'portal_view.php';
     } else {
-        include "views/$page.php";
+        include "$page.php";
         echo '<script src="app.js"></script>';
     }
     ?>
