@@ -19,7 +19,7 @@ $page = isset($pages[$_GET['page'] ?? '']) ? $_GET['page'] : 'overview';
 
 include 'portal_logic.php';
 include 'admin_actions.php';
-include 'views/helpers.php';
+include 'helpers.php';
 
 // Notifications that participants have not opened yet (shown as a count on the menu bell).
 $unread_notices = (int) row("SELECT COUNT(*) AS c FROM notifications WHERE read_at IS NULL")['c'];
@@ -71,7 +71,7 @@ $unread_notices = (int) row("SELECT COUNT(*) AS c FROM notifications WHERE read_
     if ($page === 'mine') {
         include 'portal_view.php';
     } else {
-        include "views/$page.php";
+        include "$page.php";
         echo '<script src="app.js"></script>';
     }
     ?>
