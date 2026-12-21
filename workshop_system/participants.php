@@ -43,8 +43,8 @@ $participants = rows("
     </div>
 
     <div class="box">
-        <h3>Participants (<?= count($participants) ?>)</h3>
-        <input type="text" data-filter="#participantTable" placeholder="Search ID, name, username, email or phone...">
+        <div class="box-head"><h3>Participants (<?= count($participants) ?>)</h3></div>
+        <input type="text" data-filter="#participantTable" placeholder="Search participants by ID, name, username, email or phone...">
         <div class="scroll scroll-x">
             <table id="participantTable">
                 <tr><th>ID</th><th>First Name</th><th>Middle Name</th><th>Last Name</th><th>Username</th><th>Email</th><th>Phone</th><th>Registrations</th><th>Action</th></tr>
@@ -60,7 +60,7 @@ $participants = rows("
                     <td><?= $p['reg_total'] ?></td>
                     <td class="actions">
                         <button type="button" class="btn-blue btn-sm" data-info="<?= e(json_encode($p)) ?>" onclick="openEditParticipant(this)">Edit</button>
-                        <a class="btn-grey" href="admin.php?page=attendance&participant=<?= $p['id'] ?>">Records</a>
+                        <a class="btn-grey" href="admin.php?page=reports&participant=<?= $p['id'] ?>">Attendance</a>
                     </td>
                 </tr>
                 <?php endforeach; ?>
@@ -97,7 +97,7 @@ $participants = rows("
             <input type="password" name="password" id="epPassword" minlength="6" autocomplete="new-password">
 
             <button type="submit" name="edit_participant" class="btn-green">Save Changes</button>
-            <button type="button" class="btn-red btn-full" onclick="closeBox('editParticipantBox')">Close</button>
+            <button type="button" class="btn-grey btn-full" onclick="closeBox('editParticipantBox')">Close</button>
         </form>
     </div>
 </div>

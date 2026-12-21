@@ -9,6 +9,9 @@ include 'portal_logic.php';
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Participant Portal - Workshop System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,7 +20,7 @@ include 'portal_logic.php';
         <div>Welcome, <strong><?= e($_SESSION['fullname']) ?></strong></div>
         <div>
             <a href="#notifications" class="bell" title="Notifications">🔔<?php if ($unread): ?><span><?= $unread ?></span><?php endif; ?></a>
-            <a href="logout.php" class="btn-red">Logout</a>
+            <a href="logout.php" class="btn-navy">Logout</a>
         </div>
     </div>
 

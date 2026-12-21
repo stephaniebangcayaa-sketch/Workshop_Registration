@@ -46,7 +46,7 @@ if ($w):
             <button class="btn-blue">Change Status</button>
         </form>
         <?php endif; ?>
-        <button type="button" class="btn-blue" onclick="window.print()">Print</button>
+        <button type="button" class="btn-grey" onclick="window.print()">Print</button>
         <a class="btn-grey" href="admin.php?page=reports&workshop=<?= $view ?>">Workshop Report</a>
     </div>
 </div>
@@ -71,7 +71,7 @@ if ($w):
                 <label>End Time</label><input type="time" name="end_time" value="<?= e(substr($w['end_time'], 0, 5)) ?>" required>
                 <label>Venue</label><select name="venue_id"><?php $venue_options($w['venue_id']); ?></select>
                 <label>Reason <small>(optional, included in the notice)</small></label><input type="text" name="reason" maxlength="500">
-                <button type="submit" name="reschedule_workshop" class="btn-green">Confirm Reschedule</button>
+                <button type="submit" name="reschedule_workshop" class="btn-orange btn-full">Confirm Reschedule</button>
             </form>
         </div>
         <div class="box">
@@ -88,8 +88,8 @@ if ($w):
 </div>
 
 <div class="box">
-    <h3>Registered Participants (<?= count($records) ?> records)</h3>
-    <input type="text" class="no-print" data-filter="#wsPeople" placeholder="Search participants...">
+    <div class="box-head"><h3>Registered Participants (<?= count($records) ?> records)</h3></div>
+    <input type="text" class="no-print" data-filter="#wsPeople" placeholder="Search participants in this workshop...">
     <div class="scroll-x"><table id="wsPeople">
         <tr><th>ID</th><th>Participant</th><th>Email</th><th>Phone</th><th>Registration</th><th>Attendance</th><th>Payment</th></tr>
         <?php if (!$records): ?><tr><td colspan="7" class="center">No participants registered yet.</td></tr><?php endif; ?>
@@ -120,10 +120,10 @@ if ($w):
                   FROM workshops w JOIN venues v ON v.id = w.venue_id " . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . " ORDER BY w.event_date DESC", $p);
 ?>
 <div class="box">
-    <h3>Workshops (<?= count($list) ?>)</h3>
+    <div class="box-head"><h3>Workshops (<?= count($list) ?>)</h3></div>
     <form class="filters" method="GET">
         <input type="hidden" name="page" value="workshops">
-        <input type="text" name="q" value="<?= e($f['q']) ?>" placeholder="Search title, facilitator, venue">
+        <input type="text" name="q" value="<?= e($f['q']) ?>" placeholder="Search workshops by title, facilitator or venue...">
         <select name="status"><?php echo option('', 'All statuses', $f['status']); foreach (array_keys(workshop_counts()) as $s) echo option($s, $s, $f['status']); ?></select>
         <select name="category"><?php echo option('', 'All categories', $f['category']); foreach (rows("SELECT DISTINCT category FROM workshops ORDER BY category") as $c) echo option($c['category'], $c['category'], $f['category']); ?></select>
         <input type="date" name="from" value="<?= e($f['from']) ?>"><input type="date" name="to" value="<?= e($f['to']) ?>">
@@ -138,7 +138,7 @@ if ($w):
             <td><?= e(schedule_text($x['event_date'], $x['start_time'], $x['end_time'])) ?></td>
             <td><?= e($x['venue_name']) ?></td><td><?= e($x['instructor']) ?></td>
             <td><?= (int) $x['taken'] ?> / <?= (int) $x['max_slots'] ?></td><td><?= badge($x['status']) ?></td>
-            <td><a class="btn-blue btn-sm" href="admin.php?page=workshops&view=<?= $x['id'] ?>">View / Manage</a></td>
+            <td><a class="btn-grey btn-sm" href="admin.php?page=workshops&view=<?= $x['id'] ?>">View / Manage</a></td>
         </tr>
         <?php endforeach; ?>
     </table></div>

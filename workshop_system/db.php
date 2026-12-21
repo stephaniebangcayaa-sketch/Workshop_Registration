@@ -83,10 +83,13 @@ function require_role($role)
 
 function badge($status)
 {
-    $map = ['Confirmed' => 'paid', 'Attended' => 'paid', 'Completed' => 'paid', 'Sent' => 'paid', 'Paid' => 'paid',
-            'Cancelled' => 'unpaid', 'Absent' => 'unpaid', 'Failed' => 'unpaid', 'Unpaid' => 'unpaid',
-            'Rescheduled' => 'pending', 'Pending' => 'pending', 'Waitlisted' => 'pending', 'Sending' => 'pending',
-            'Upcoming' => 'info', 'Ongoing' => 'info'];
+    $map = ['Confirmed' => 'paid', 'Ongoing' => 'paid', 'Sent' => 'paid', 'Paid' => 'paid',
+            'Attended' => 'info', 'Upcoming' => 'info',
+            'Completed' => 'done',
+            'Cancelled' => 'unpaid', 'Failed' => 'unpaid', 'Unpaid' => 'unpaid',
+            'Rescheduled' => 'pending', 'Pending' => 'pending', 'Sending' => 'pending',
+            'Waitlisted' => 'wait',
+            'Absent' => 'none'];
     return '<span class="badge badge-' . ($map[$status] ?? 'none') . '">' . e($status) . '</span>';
 }
 
@@ -194,44 +197,7 @@ function certificate_ready($status, $payment_status, $event_date, $attendance, $
 require __DIR__ . '/mailer.php';
 require __DIR__ . '/services.php';
 
-// An existing database from before the upgrade (workshops has no `status` column) is upgraded
-// once, automatically, using upgrade.sql. A lock stops two requests from running it together.
-function auto_upgrade_schema()
-{
-    global $conn;
-    $has = function ($table, $col = null) use ($conn) {
-        $sql = "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?"
-             . ($col ? " AND column_name = ?" : "");
-        $st = $conn->prepare($sql);
-        $col ? $st->bind_param('ss', $table, $col) : $st->bind_param('s', $table);
-        $st->execute();
-        $st->bind_result($n);
-        $st->fetch();
-        $st->close();
-        return $n > 0;
-    };
-    if (!$has('workshops') || $has('workshops', 'status')) {
-        return;
-    }
-    $conn->query("SELECT GET_LOCK('workshop_schema_upgrade', 60)")->free();
-    try {
-        if ($has('workshops', 'status')) { // another request finished it while we waited
-            return;
-        }
-        $conn->multi_query(file_get_contents(__DIR__ . '/upgrade.sql'));
-        do {
-            if ($r = $conn->store_result()) {
-                $r->free();
-            }
-        } while ($conn->more_results() && $conn->next_result());
-        error_log("Workshop database upgraded with upgrade.sql");
-    } finally {
-        $conn->query("SELECT RELEASE_LOCK('workshop_schema_upgrade')")->free();
-    }
-}
-
 try {
-    auto_upgrade_schema();
     sync_workshop_statuses();
 } catch (mysqli_sql_exception $e) {
     error_log($e->getMessage());

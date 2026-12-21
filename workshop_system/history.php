@@ -9,8 +9,8 @@ $list = rows("SELECT h.*, w.title, v1.venue_name AS old_venue, v2.venue_name AS 
               ORDER BY h.id DESC");
 ?>
 <div class="box">
-    <h3>Workshop Schedule History</h3>
-    <input type="text" data-filter="#schedTable" placeholder="Search workshop, venue, reason...">
+    <div class="box-head"><h3>Workshop Schedule History</h3></div>
+    <input type="text" data-filter="#schedTable" placeholder="Search workshops, venues, or reasons...">
     <div class="scroll-x"><table id="schedTable">
         <tr><th>Changed</th><th>Workshop</th><th>Previous Schedule</th><th>New Schedule</th><th>Reason</th><th>By</th></tr>
         <?php if (!$list): ?><tr><td colspan="6" class="center">No schedule changes yet.</td></tr><?php endif; ?>

@@ -7,7 +7,7 @@ A PHP + MySQL web app for registering participants to workshops, with an admin p
 - Statuses: Confirmed, Rescheduled, Cancelled (plus Waitlisted); nothing can be permanently deleted
 - Separate "Cancel Registration" (one person) and "Cancel Entire Workshop" actions
 - Reschedule with history, in-system and email notifications, delivery tracking
-- Attendance monitoring with audit history; reports with charts, print/PDF and CSV (Excel) export
+- Reports module: per-workshop attendance summary (registered, attended, absent, attendance %), participant attendance marking with audit history, print/PDF and CSV (Excel) export
 - Payments (GCash, bank transfer, cash) that stay **Pending until the admin verifies** them
 - Admin panel: participants-per-workshop list (printable), add/edit participants and workshops, venues, attendance verification
 - Printable certificate of completion (released after the workshop once payment is verified and attendance is confirmed)

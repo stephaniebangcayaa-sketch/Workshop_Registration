@@ -12,3 +12,8 @@ document.querySelectorAll('form[data-confirm]').forEach(function (form) {
         if (!confirm(form.dataset.confirm)) e.preventDefault();
     });
 });
+
+// Success messages fade away on their own; errors and warnings stay until the page changes.
+document.querySelectorAll('.flash-area .msg-success').forEach(function (box) {
+    setTimeout(function () { box.style.display = 'none'; }, 6000);
+});

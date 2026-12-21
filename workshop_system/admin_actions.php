@@ -242,7 +242,7 @@ if (isset($_POST['reg_status'])) {
 
 if (isset($_POST['mark_attendance'])) {
     $error = mark_attendance((int) $_POST['reg_id'], $_POST['mark_attendance'], $admin_id);
-    redirect($back, $error ?: "Attendance saved.", $error ? "error" : "success");
+    redirect($back . '#attendance-detail', $error ?: "Attendance saved.", $error ? "error" : "success");
 }
 
 if (isset($_POST['send_pending'])) {
