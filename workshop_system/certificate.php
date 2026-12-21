@@ -7,16 +7,17 @@ if (!isset($_SESSION['user_id'])) {
 
 $id = (int) ($_GET['id'] ?? 0);
 
-$data = row("SELECT r.user_id, r.status, r.attended, u.first_name, u.middle_name, u.last_name, w.title, w.event_date, w.instructor, p.payment_status
+$data = row("SELECT r.user_id, r.status, a.status AS attendance, w.status AS ws_status, u.first_name, u.middle_name, u.last_name, w.title, w.event_date, w.instructor, p.payment_status
              FROM registrations r
              JOIN users u ON r.user_id = u.id
              JOIN workshops w ON r.workshop_id = w.id
              LEFT JOIN payments p ON r.id = p.registration_id
+             LEFT JOIN attendance a ON a.registration_id = r.id
              WHERE r.id = ?", [$id]);
 
 $allowed = $data
     && ($_SESSION['role'] === 'admin' || $data['user_id'] == $_SESSION['user_id'])
-    && certificate_ready($data['status'], $data['payment_status'], $data['event_date'], $data['attended']);
+    && certificate_ready($data['status'], $data['payment_status'], $data['event_date'], $data['attendance'], $data['ws_status']);
 
 if (!$allowed) {
     die("Certificate is not available yet. It is released after the workshop date once the admin verifies your attendance.");
@@ -25,6 +26,7 @@ if (!$allowed) {
 <!DOCTYPE html>
 <html>
 <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Certificate of Completion</title>
     <style>
         body { font-family: Georgia, serif; background: #eee; text-align: center; padding: 40px; }

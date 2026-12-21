@@ -1,44 +1,32 @@
 <?php
 session_start();
+define('ACTIVE_STATUSES', ['Confirmed', 'Rescheduled']); // these occupy a slot
+define('ACTIVE_SQL', "('Confirmed','Rescheduled')");
 date_default_timezone_set('Asia/Manila');
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-// Uses Railway's MYSQL* variables when deployed; falls back to local XAMPP settings.
-function env_or($key, $default)
-{
-    $v = getenv($key);
-    if ($v === false || $v === '') {
-        $v = $_SERVER[$key] ?? $_ENV[$key] ?? '';
-    }
-    return $v !== '' ? $v : $default;
-}
-
 try {
+    // Database settings: config.php (not committed) > environment variables > local XAMPP defaults.
+    // Railway's MYSQLHOST / MYSQLPORT / MYSQLUSER / MYSQLPASSWORD / MYSQLDATABASE are read automatically.
+    $cfg  = file_exists(__DIR__ . '/config.php') ? require __DIR__ . '/config.php' : [];
+    $env  = function (array $names, $default) {
+        foreach ($names as $n) {
+            if (getenv($n) !== false && getenv($n) !== '') {
+                return getenv($n);
+            }
+        }
+        return $default;
+    };
     $conn = new mysqli(
-        env_or('MYSQLHOST', 'localhost'),
-        env_or('MYSQLUSER', 'root'),
-        env_or('MYSQLPASSWORD', ''),
-        env_or('MYSQLDATABASE', 'regist_db'),
-        (int) env_or('MYSQLPORT', 3306)
+        $cfg['host'] ?? $env(['DB_HOST', 'MYSQLHOST'], 'localhost'),
+        $cfg['user'] ?? $env(['DB_USER', 'MYSQLUSER'], 'root'),
+        $cfg['pass'] ?? $env(['DB_PASS', 'MYSQLPASSWORD'], ''),
+        $cfg['name'] ?? $env(['DB_NAME', 'MYSQLDATABASE'], 'regist_db'),
+        (int) ($cfg['port'] ?? $env(['DB_PORT', 'MYSQLPORT'], 3306))
     );
     $conn->set_charset("utf8mb4");
 } catch (mysqli_sql_exception $e) {
     die("Database connection failed.");
-}
-
-// First run on an empty database (e.g. a fresh Railway MySQL): create the schema and seed data.
-try {
-    $has_users = $conn->query("SHOW TABLES LIKE 'users'")->num_rows > 0;
-    if (!$has_users && is_readable(__DIR__ . '/railway_import.sql')) {
-        $conn->multi_query(file_get_contents(__DIR__ . '/railway_import.sql'));
-        do {
-            if ($res = $conn->store_result()) {
-                $res->free();
-            }
-        } while ($conn->more_results() && $conn->next_result());
-    }
-} catch (mysqli_sql_exception $e) {
-    die("Database setup failed: " . e($e->getMessage()));
 }
 
 function e($value)
@@ -91,6 +79,20 @@ function require_role($role)
     if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== $role) {
         redirect("login.php");
     }
+}
+
+function badge($status)
+{
+    $map = ['Confirmed' => 'paid', 'Attended' => 'paid', 'Completed' => 'paid', 'Sent' => 'paid', 'Paid' => 'paid',
+            'Cancelled' => 'unpaid', 'Absent' => 'unpaid', 'Failed' => 'unpaid', 'Unpaid' => 'unpaid',
+            'Rescheduled' => 'pending', 'Pending' => 'pending', 'Waitlisted' => 'pending', 'Sending' => 'pending',
+            'Upcoming' => 'info', 'Ongoing' => 'info'];
+    return '<span class="badge badge-' . ($map[$status] ?? 'none') . '">' . e($status) . '</span>';
+}
+
+function schedule_text($date, $start, $end)
+{
+    return date('M d, Y', strtotime($date)) . ', ' . date('g:i A', strtotime($start)) . ' - ' . date('g:i A', strtotime($end));
 }
 
 function csrf_field()
@@ -178,47 +180,23 @@ function normalize_ph_phone($phone)
     return null;
 }
 
-// A certificate is only released when the registration is active, paid,
-// the workshop date has arrived, and the admin verified the person attended.
-function certificate_ready($status, $payment_status, $event_date, $attended)
+// A certificate is only released when the registration is active, paid, the workshop
+// was not cancelled, its date has arrived, and the admin marked the person Attended.
+function certificate_ready($status, $payment_status, $event_date, $attendance, $ws_status)
 {
-    return $status === 'Registered'
+    return in_array($status, ACTIVE_STATUSES, true)
+        && $ws_status !== 'Cancelled'
         && $payment_status === 'Paid'
         && $event_date <= date('Y-m-d')
-        && (int) $attended === 1;
+        && $attendance === 'Attended';
 }
 
-function cancel_registration($id)
-{
-    $reg = row("SELECT workshop_id, status FROM registrations WHERE id = ?", [$id]);
-    if (!$reg || $reg['status'] === 'Cancelled') {
-        return;
-    }
+require __DIR__ . '/mailer.php';
+require __DIR__ . '/services.php';
 
-    q("UPDATE registrations SET status = 'Cancelled' WHERE id = ?", [$id]);
-
-    if ($reg['status'] === 'Registered') {
-        $next = row("SELECT id FROM registrations WHERE workshop_id = ? AND status = 'Waitlisted' ORDER BY id LIMIT 1", [$reg['workshop_id']]);
-        if ($next) {
-            q("UPDATE registrations SET status = 'Registered' WHERE id = ?", [$next['id']]);
-        }
-    }
-}
-
-// After a workshop's max slots is raised, move waitlisted people (oldest first) into the open slots.
-function fill_open_slots($workshop_id)
-{
-    $ws = row("SELECT max_slots FROM workshops WHERE id = ?", [$workshop_id]);
-    if (!$ws) {
-        return;
-    }
-    $taken = (int) row("SELECT COUNT(*) AS total FROM registrations WHERE workshop_id = ? AND status = 'Registered'", [$workshop_id])['total'];
-    $open  = (int) $ws['max_slots'] - $taken;
-    if ($open <= 0) {
-        return;
-    }
-    $waiting = rows("SELECT id FROM registrations WHERE workshop_id = ? AND status = 'Waitlisted' ORDER BY id LIMIT " . $open, [$workshop_id]);
-    foreach ($waiting as $w) {
-        q("UPDATE registrations SET status = 'Registered' WHERE id = ?", [$w['id']]);
-    }
+try {
+    sync_workshop_statuses();
+} catch (mysqli_sql_exception $e) {
+    error_log($e->getMessage());
+    die("The database has not been upgraded yet. Run upgrade.sql (see README.md).");
 }
